@@ -1,0 +1,10 @@
+[project]
+name = "vibing-pydantic-agent-with-opencode"
+version = "0.1.0"
+description = "Pydantic AI agent with Ollama local provider"
+requires-python = ">=3.12"
+dependencies = [
+    "ddgs>=9.11.2",
+    "pydantic-ai[all]>=0.0.50",
+    "pydantic-settings>=2.0.0",
+]
