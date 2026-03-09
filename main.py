@@ -1,3 +1,4 @@
+import asyncio
 import requests
 from bs4 import BeautifulSoup
 from ddgs import DDGS
@@ -90,7 +91,7 @@ def web_search(query: str, news_only: bool = False) -> str:
     return output
 
 
-def main():
+async def main():
     model = OpenAIChatModel(
         model_name="lfm2.5-thinking",
         provider=OllamaProvider(base_url="http://localhost:11434/v1"),
@@ -116,10 +117,14 @@ Use web_search for general queries.""",
         user_input = input("You: ")
         if user_input.lower() in ("quit", "exit"):
             break
-        result = agent.run_sync(user_input, message_history=messages)
-        messages = result.all_messages()
-        print(f"Agent: {result.output}\n")
+        
+        print("Agent: ", end="", flush=True)
+        async with agent.run_stream(user_input, message_history=messages) as run:
+            async for chunk in run.stream_text():
+                print(chunk, end="", flush=True)
+            print()
+            messages = run.all_messages()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
