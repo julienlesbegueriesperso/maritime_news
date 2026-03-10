@@ -2,6 +2,7 @@ import asyncio
 import requests
 from bs4 import BeautifulSoup
 from ddgs import DDGS
+from ddgs.exceptions import DDGSException
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -67,12 +68,12 @@ def web_search(query: str, news_only: bool = False) -> str:
     """
     print(f"Searching for: {query} (news_only={news_only})")
 
-    if news_only:
-        results = DDGS().news(query, max_results=5)
-    else:
-        results = DDGS().text(query, max_results=5)
-
-    if not results:
+    try:
+        if news_only:
+            results = DDGS().news(query, max_results=5)
+        else:
+            results = DDGS().text(query, max_results=5)
+    except DDGSException:
         return "No results found."
 
     output = "Search results:\n"
