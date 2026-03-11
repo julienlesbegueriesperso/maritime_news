@@ -1,132 +1,97 @@
 import argparse
 import asyncio
-import re
-import subprocess
 import sys
-from pathlib import Path
 
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel
 from rich.console import Console
 from rich.panel import Panel
+from uvicorn import run
 
 import config
-from report_generator import extract_mermaid_diagram, generate_daily_report
+from converter import convert_md_to_pdf
+from report_generator import generate_daily_report
 from scheduler import start_scheduler
 
 console = Console()
 
+app = FastAPI(title="Maritime News Reporter")
 
-def render_mermaid_to_image(mermaid_code: str, output_path: Path, max_retries: int = 3) -> bool:
-    from report_generator import clean_mermaid_syntax, generate_fallback_diagram
+
+class ReportResponse(BaseModel):
+    md_path: str
+    pdf_path: str | None
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index():
+    reports = sorted(config.OUTPUT_DIR.glob("*_report.md"), reverse=True)
+    report_list = []
+    for r in reports[:20]:
+        pdf_path = r.with_suffix(".pdf")
+        report_list.append({
+            "name": r.name,
+            "md": r.name,
+            "pdf": pdf_path.name if pdf_path.exists() else None,
+            "date": r.stat().st_mtime
+        })
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>Maritime News Reporter</title>
+    <style>
+        body {{ font-family: Arial, sans-serif; margin: 40px; background: #f5f5f5; }}
+        h1 {{ color: #006994; }}
+        .report {{ background: white; padding: 20px; margin: 10px 0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }}
+        .report a {{ margin-right: 15px; color: #006994; text-decoration: none; }}
+        .report a:hover {{ text-decoration: underline; }}
+        .btn {{ background: #006994; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; }}
+    </style>
+</head>
+<body>
+    <h1>⚓ Maritime News Reporter</h1>
+    <p><a class="btn" href="/api/generate">Generate New Report</a></p>
+    <h2>Recent Reports</h2>
+    {''.join(f'''<div class="report">
+        <a href="/reports/{r['md']}">Markdown</a>
+        {'<a href="/reports/' + r['pdf'] + '">PDF</a>' if r['pdf'] else ''}
+    </div>''' for r in report_list)}
+</body>
+</html>"""
+    return html
+
+
+@app.get("/reports/{filename}")
+async def serve_report(filename: str):
+    file_path = config.OUTPUT_DIR / filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Report not found")
     
-    for attempt in range(max_retries):
-        try:
-            if attempt > 0:
-                console.print(f"[dim]Retry {attempt + 1}/{max_retries} with cleaned syntax...[/dim]")
-                mermaid_code = clean_mermaid_syntax(mermaid_code)
-            
-            mmd_path = output_path.with_suffix(".mmd")
-            mmd_path.write_text(mermaid_code)
-
-            result = subprocess.run(
-                [
-                    "mmdc",
-                    "-i",
-                    str(mmd_path),
-                    "-o",
-                    str(output_path),
-                    "-t",
-                    "neutral",
-                    "-s",
-                    "2",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-
-            mmd_path.unlink(missing_ok=True)
-
-            if result.returncode == 0 and output_path.exists():
-                console.print(f"[dim]Mermaid diagram rendered: {output_path.name}[/dim]")
-                return True
-            else:
-                if attempt < max_retries - 1:
-                    console.print(f"[yellow]Mermaid parse error, retrying with cleanup...[/yellow]")
-                    continue
-                else:
-                    console.print(f"[yellow]Mermaid render failed: {result.stderr[:100]}[/yellow]")
-                    
-        except Exception as e:
-            if attempt < max_retries - 1:
-                console.print(f"[yellow]Mermaid error: {e}, retrying...[/yellow]")
-                mermaid_code = clean_mermaid_syntax(mermaid_code)
-                continue
-            console.print(f"[yellow]Mermaid error: {e}[/yellow]")
-    
-    console.print("[yellow]Using fallback diagram...[/yellow]")
-    fallback = generate_fallback_diagram()
-    return render_mermaid_to_image(fallback, output_path, max_retries=1)
+    if filename.endswith(".pdf"):
+        return FileResponse(file_path, media_type="application/pdf")
+    return FileResponse(file_path, media_type="text/markdown")
 
 
-def embed_mermaid_images(md_path: Path) -> Path:
-    content = md_path.read_text()
-
-    mermaid_code = extract_mermaid_diagram(content)
-    if mermaid_code:
-        console.print("[dim]Rendering mermaid diagram...[/dim]")
-        img_path = md_path.parent / f"{md_path.stem}_network.png"
-
-        if render_mermaid_to_image(mermaid_code, img_path):
-            img_rel = img_path.name
-            img_markdown = f"\n![Network Diagram]({img_rel})\n"
-
-            pattern = r"```mermaid\s*[\s\S]*?```"
-            content = re.sub(pattern, img_markdown, content)
-
-            md_path.write_text(content)
-            console.print("[dim]Embedded diagram in report[/dim]")
-
-    return md_path
+@app.post("/api/generate")
+async def api_generate_report() -> ReportResponse:
+    md_path = await generate_daily_report()
+    pdf_path = convert_md_to_pdf(md_path)
+    return ReportResponse(
+        md_path=str(md_path.name),
+        pdf_path=str(pdf_path.name) if pdf_path else None
+    )
 
 
-def convert_md_to_pdf(md_path: Path) -> Path:
-    console.print("[dim] Converting to PDF...[/dim]")
-
-    md_path = embed_mermaid_images(md_path)
-
-    pdf_path = md_path.with_suffix(".pdf")
-
-    try:
-        result = subprocess.run(
-            [
-                "pandoc",
-                str(md_path),
-                "-o",
-                str(pdf_path),
-                "--resource-path",
-                str(md_path.parent),
-            ],
-            capture_output=True,
-            text=True,
+def run_server(host: str = "0.0.0.0", port: int = 8000):
+    console.print(
+        Panel.fit(
+            f"[bold cyan]⚓ Maritime News Server[/bold cyan]\n"
+            f"http://{host}:{port}",
+            border_style="cyan",
         )
-        if result.returncode == 0 and pdf_path.exists():
-            console.print(f"[green]PDF saved: {pdf_path}[/green]")
-            return pdf_path
-        else:
-            raise Exception(result.stderr or "Pandoc failed")
-    except Exception as e:
-        console.print(f"[yellow]Pandoc failed: {e}, trying weasyprint...[/yellow]")
-        try:
-            import markdown
-            from weasyprint import HTML
-
-            html_content = markdown.markdown(md_path.read_text())
-            HTML(string=html_content).write_pdf(str(pdf_path))
-            console.print(f"[green]PDF saved: {pdf_path}[/green]")
-            return pdf_path
-        except Exception as e2:
-            console.print(f"[red]PDF conversion failed: {e2}[/red]")
-            return md_path
+    )
+    run(app, host=host, port=port)
 
 
 async def run_report():
@@ -169,7 +134,18 @@ def main():
         help="Run as scheduled service (runs daily at configured time)",
     )
     parser.add_argument(
+        "--server",
+        action="store_true",
+        help="Run as HTTP server (serves reports via API and web UI)",
+    )
+    parser.add_argument(
         "--now", "-n", action="store_true", help="Generate report immediately"
+    )
+    parser.add_argument(
+        "--host", default="0.0.0.0", help="Host for HTTP server (default: 0.0.0.0)"
+    )
+    parser.add_argument(
+        "--port", "-p", type=int, default=8000, help="Port for HTTP server (default: 8000)"
     )
 
     args = parser.parse_args()
@@ -186,12 +162,14 @@ def main():
             start_scheduler()
         except (KeyboardInterrupt, SystemExit):
             console.print("[yellow]Scheduler stopped.[/yellow]")
+    elif args.server:
+        run_server(host=args.host, port=args.port)
     elif args.now:
         asyncio.run(run_report())
     else:
         parser.print_help()
         console.print(
-            "\n[dim]Use --now to generate a report immediately, or --serve to run the scheduler.[/dim]"
+            "\n[dim]Use --now to generate a report immediately, --serve to run the scheduler, or --server to run HTTP server.[/dim]"
         )
 
 

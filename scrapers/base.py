@@ -1,8 +1,8 @@
+from dataclasses import dataclass
+from typing import Optional
+
 import requests
 from bs4 import BeautifulSoup
-from typing import Optional
-from dataclasses import dataclass
-import random
 
 
 @dataclass
@@ -34,6 +34,7 @@ def scrape_url(url: str, selectors: dict, source_name: str) -> list[Article]:
         response = requests.get(url, headers=HEADERS, timeout=15)
         response.raise_for_status()
     except Exception as e:
+        print(str(e))
         return []
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -41,8 +42,8 @@ def scrape_url(url: str, selectors: dict, source_name: str) -> list[Article]:
     for selector_name, selector_config in selectors.items():
         elements = soup.select(selector_config["container"])
         title_tag = selector_config.get("title_tag", "h3")
-        
-        for elem in elements[:selector_config.get("limit", 10)]:
+
+        for elem in elements[: selector_config.get("limit", 10)]:
             title = ""
             link = ""
 
@@ -50,8 +51,8 @@ def scrape_url(url: str, selectors: dict, source_name: str) -> list[Article]:
                 if title_elem := elem.select_one(title_tag):
                     title = title_elem.get_text(strip=True)
             else:
-                title = elem.get_text(strip=True).split('\n')[0][:100]
-            
+                title = elem.get_text(strip=True).split("\n")[0][:100]
+
             link = elem.get("href", "")
             if not link:
                 link_elem = elem.select_one("a")
@@ -60,9 +61,10 @@ def scrape_url(url: str, selectors: dict, source_name: str) -> list[Article]:
 
             if link and not str(link).startswith("http"):
                 from urllib.parse import urljoin
-                link = urljoin(url, link)
+
+                link = urljoin(url, link)  # type: ignore
 
             if title and link and title not in [a.title for a in articles]:
-                articles.append(Article(title=title, url=link, source=source_name))
+                articles.append(Article(title=title, url=link, source=source_name))  # type: ignore
 
     return articles

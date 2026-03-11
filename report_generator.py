@@ -16,7 +16,7 @@ from scrapers import (
     tradewinds,
 )
 from scrapers.base import Article
-from websearch import SearchResult, news_search, web_search
+from websearch import SearchResult, web_search
 
 
 class ReportData(BaseModel):
@@ -117,12 +117,12 @@ async def collect_all_news() -> ReportData:
     gc_articles = gcaptain.scrape_gcaptain()
     scraped.extend(gc_articles)
     source_counts["gCaptain"] = len(gc_articles)
-    
+
     console_print("[dim] Scraping tradewinds.com...[/dim]")
     tw_articles = tradewinds.scrape_tradewinds()
     scraped.extend(tw_articles)
     source_counts["TradeWinds"] = len(tw_articles)
-    
+
     console_print("[dim] Scraping splash247.com...[/dim]")
     sp_articles = splash247.scrape_splash247()
     scraped.extend(sp_articles)
@@ -200,48 +200,53 @@ def extract_mermaid_diagram(report_content: str) -> str | None:
 
 def clean_mermaid_syntax(diagram: str) -> str:
     import re
-    
+
     diagram = diagram.replace("\\n", "\n")
     diagram = diagram.replace("\\t", " ")
-    
+
     lines = diagram.split("\n")
     valid_lines = []
-    
+
     for line in lines:
         line = line.strip()
         if not line:
             continue
-            
+
         if line.startswith("graph") or line.startswith("flowchart"):
-            if "TD" not in line and "LR" not in line and "RL" not in line and "BT" not in line:
+            if (
+                "TD" not in line
+                and "LR" not in line
+                and "RL" not in line
+                and "BT" not in line
+            ):
                 line = "graph TD"
             valid_lines.append(line)
             continue
-        
+
         line = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)
         line = re.sub(r"\*([^*]+)\*", r"\1", line)
-        
+
         if "-->" in line:
             parts = line.split("-->")
             if len(parts) == 2:
                 left = parts[0].strip()
                 right = parts[1].strip()
-                
+
                 left_clean = re.sub(r"[^\w\s]", " ", left).strip()[:20]
                 right_clean = re.sub(r"[^\w\s]", " ", right).strip()[:20]
-                
+
                 left_clean = re.sub(r"\s+", "", left_clean)
                 right_clean = re.sub(r"\s+", "", right_clean)
-                
+
                 if not left_clean:
                     left_clean = "Node"
                 if not right_clean:
                     right_clean = "Node"
-                
+
                 valid_lines.append(f"[{left_clean}] --> [{right_clean}]")
             elif len(parts) > 2:
-                valid_lines.append(f"[Topic] --> [Impact]")
-                
+                valid_lines.append("[Topic] --> [Impact]")
+
         elif "-.->" in line:
             parts = line.split("-.->")
             if len(parts) == 2:
@@ -249,15 +254,17 @@ def clean_mermaid_syntax(diagram: str) -> str:
                 right = re.sub(r"[^\w\s]", " ", parts[1].strip()).strip()[:20]
                 if left and right:
                     valid_lines.append(f"[{left}] -.-> [{right}]")
-    
+
     if not valid_lines:
         return "graph TD\nA[News] --> B[Topics]"
-    
-    if not any(l.startswith("graph") or l.startswith("flowchart") for l in valid_lines):
+
+    if not any(
+        la.startswith("graph") or la.startswith("flowchart") for la in valid_lines
+    ):
         valid_lines.insert(0, "graph TD")
-    
+
     result = "\n".join(valid_lines)
-    
+
     return result
 
 
@@ -320,7 +327,7 @@ async def generate_daily_report() -> Path:
 
     report_content = await generate_report(data)
 
-    date_str = datetime.now().strftime("%Y-%m-%d")
+    date_str = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     md_path = config.OUTPUT_DIR / f"{date_str}_report.md"
     md_path.write_text(report_content)
     console_print(f"[dim] Markdown report saved: {md_path}[/dim]")
