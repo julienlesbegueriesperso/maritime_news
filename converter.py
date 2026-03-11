@@ -1,4 +1,5 @@
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -7,6 +8,10 @@ from rich.console import Console
 from report_generator import extract_mermaid_diagram, clean_mermaid_syntax, generate_fallback_diagram
 
 console = Console()
+
+
+def check_pandoc() -> bool:
+    return shutil.which("pandoc") is not None
 
 
 def render_mermaid_to_image(
@@ -91,7 +96,11 @@ def embed_mermaid_images(md_path: Path) -> Path:
     return md_path
 
 
-def convert_md_to_pdf(md_path: Path) -> Path:
+def convert_md_to_pdf(md_path: Path) -> Path | None:
+    if not check_pandoc():
+        console.print("[yellow]Pandoc not found, skipping PDF conversion[/yellow]")
+        return None
+
     console.print("[dim] Converting to PDF...[/dim]")
 
     md_path = embed_mermaid_images(md_path)
@@ -117,15 +126,5 @@ def convert_md_to_pdf(md_path: Path) -> Path:
         else:
             raise Exception(result.stderr or "Pandoc failed")
     except Exception as e:
-        console.print(f"[yellow]Pandoc failed: {e}, trying weasyprint...[/yellow]")
-        try:
-            import markdown
-            from weasyprint import HTML
-
-            html_content = markdown.markdown(md_path.read_text())
-            HTML(string=html_content).write_pdf(str(pdf_path))
-            console.print(f"[green]PDF saved: {pdf_path}[/green]")
-            return pdf_path
-        except Exception as e2:
-            console.print(f"[red]PDF conversion failed: {e2}[/red]")
-            return md_path
+        console.print(f"[red]PDF conversion failed: {e}[/red]")
+        return None
