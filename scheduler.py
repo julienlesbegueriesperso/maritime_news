@@ -1,4 +1,4 @@
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 import asyncio
 
@@ -6,14 +6,12 @@ import config
 from report_generator import generate_daily_report
 
 
-scheduler = AsyncIOScheduler()
-
-
 def job_wrapper():
     asyncio.run(generate_daily_report())
 
 
 def setup_scheduler():
+    scheduler = BlockingScheduler()
     trigger = CronTrigger(
         hour=config.SCHEDULE_HOUR,
         minute=config.SCHEDULE_MINUTE
@@ -25,4 +23,3 @@ def setup_scheduler():
 def start_scheduler():
     scheduler = setup_scheduler()
     scheduler.start()
-    return scheduler

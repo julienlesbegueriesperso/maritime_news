@@ -182,10 +182,8 @@ def main():
                 border_style="cyan",
             )
         )
-        start_scheduler()
-        console.print("[dim] Scheduler started. Press Ctrl+C to stop.[/dim]")
         try:
-            asyncio.get_event_loop().run_forever()
+            start_scheduler()
         except (KeyboardInterrupt, SystemExit):
             console.print("[yellow]Scheduler stopped.[/yellow]")
     elif args.now:
