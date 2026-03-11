@@ -107,11 +107,12 @@ async def run_report():
         md_path = await generate_daily_report()
         pdf_path = convert_md_to_pdf(md_path)
 
+        pdf_info = f"PDF: {pdf_path.name}" if pdf_path else "PDF: non disponible (installez pandoc)"
         console.print(
             Panel.fit(
                 f"[bold green]Report generated successfully![/bold green]\n"
                 f"Markdown: {md_path.name}\n"
-                f"PDF: {pdf_path.name}",
+                f"{pdf_info}",
                 border_style="green",
             )
         )

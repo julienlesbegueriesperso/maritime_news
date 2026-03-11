@@ -1,6 +1,12 @@
+import sys
 from pathlib import Path
 
-OUTPUT_DIR = Path(__file__).parent / "maritime_news"
+if getattr(sys, 'frozen', False):
+    BASE_DIR = Path(sys.executable).parent
+else:
+    BASE_DIR = Path(__file__).parent
+
+OUTPUT_DIR = BASE_DIR / "maritime_news"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 SCRAPER_URLS = {
